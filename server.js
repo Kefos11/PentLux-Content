@@ -69,20 +69,27 @@ const LIGHTS = {
     { key: 'hallway',    name: 'Hallway',          deviceId: '8caab54cf39f', type: 'light', room: 'Kitchen' },
     { key: 'bar',        name: 'Bar',              deviceId: '483fda9198d3', type: 'light', room: 'Kitchen' },
     { key: 'shower',     name: 'Shower',           deviceId: '8caab54cf67e', type: 'light', room: 'Spa' },
-    { key: 'bed',        name: 'Bed lights',       deviceId: '30c9224b7fd0', type: 'light', room: 'Living room & bedroom' },
-    { key: 'living',     name: 'Living room',      deviceId: '441793a852c0', type: 'light', room: 'Living room & bedroom' },
-    { key: 'mainled',    name: 'Main LED',         deviceId: 'a5b52b',       type: 'light', room: 'Living room & bedroom' },
-    { key: 'kitchenled', name: 'Kitchen LED',      deviceId: 'a68c2d',       type: 'light', room: 'Kitchen' },
-    { key: 'mirrorled',  name: 'Mirror LED',       deviceId: 'a57450',       type: 'light', room: 'Kitchen' },
-    { key: 'stairsled',  name: 'Stairs LED',       deviceId: 'a6afec',       type: 'light', room: 'Spa' },
-    { key: 'logoled',    name: 'Logo LED',         deviceId: 'a5b535',       type: 'light', room: 'Living room & bedroom' },
-    { key: 'saunaled',   name: 'Sauna LED',        deviceId: 'a56b06',       type: 'light', room: 'Spa' },
-    { key: 'projector',  name: 'Projector screen', deviceId: '10061cfad170', type: 'cover', favPos: 51, maxOpen: 60, room: 'Cinema' },
+    { key: 'bed',        name: 'Bed lights',       deviceId: '30c9224b7fd0', type: 'switch', gen2: true, room: 'Living room & bedroom' }, // Shelly Plus 1 = on/off switch
+    { key: 'living',     name: 'Living room',      deviceId: '441793a852c0', type: 'switch', gen2: true, room: 'Living room & bedroom' }, // Shelly Plus 1PM = on/off switch
+    { key: 'mainled',    name: 'Main LED',         deviceId: 'a5b52b',       type: 'rgb', room: 'Living room & bedroom' },
+    { key: 'kitchenled', name: 'Kitchen LED',      deviceId: 'a68c2d',       type: 'rgb', room: 'Kitchen' },
+    { key: 'mirrorled',  name: 'Mirror LED',       deviceId: 'a57450',       type: 'rgb', room: 'Kitchen' },
+    { key: 'stairsled',  name: 'Stairs LED',       deviceId: 'a6afec',       type: 'rgb', room: 'Spa' },
+    { key: 'logoled',    name: 'Logo LED',         deviceId: 'a5b535',       type: 'rgb', room: 'Living room & bedroom' },
+    { key: 'saunaled',   name: 'Sauna LED',        deviceId: 'a56b06',       type: 'rgb', room: 'Spa' },
+    // Projector screen button removed (Dec 22): the screen now follows the projector plug by itself.
+    { key: 'starsky',    name: 'Star sky',         deviceId: 'b0a732488eb0', type: 'switch', gen2: true, channel: 0, room: 'Spa' },   // Plus 2PM, output 1 (check channel)
+    { key: 'hottub',     name: 'Hot tub lights',   deviceId: 'b0a732488eb0', type: 'switch', gen2: true, channel: 1, room: 'Spa' },   // Plus 2PM, output 2
     { key: 'entrance',   name: 'Building entrance', deviceId: 'b0a73246c130', type: 'relay', acct: 'entrance', channel: 1, room: 'Entrance' },
   ],
   apt50: [
     { key: 'bar',          name: 'Bar lights',           deviceId: '8caab54cf1e5', type: 'light', room: 'Kitchen' },
-    { key: 'living',       name: 'Living room lights',   deviceId: '483fda91a886', type: 'light', room: 'Living room' },
+    // Living room lights: old id 483fda91a886 is no longer in the account. New device is a Shelly 1 (on PentLux_IoT).
+    // TODO: put its device id here, then uncomment:
+    // { key: 'living',    name: 'Living room lights',   deviceId: 'NEW_ID_HERE', type: 'switch', room: 'Living room' },
+    { key: 'hallway',      name: 'Hallway lights',       deviceId: '8caab54c508d', type: 'light', room: 'Kitchen' },  // Dimmer 2
+    // TODO: Balcony 3 lights (Shelly Plus 1PM): put its device id here, then uncomment:
+    // { key: 'balcony3',  name: 'Balcony lights 3',     deviceId: 'NEW_ID_HERE', type: 'switch', gen2: true, room: 'Bedroom' },
     { key: 'fireplacelight', name: 'Fireplace light',     deviceId: '483fda91a232', type: 'light', room: 'Living room' },
     { key: 'kitchenrad',   name: 'Kitchen radiator light', deviceId: '8caab54c5210', type: 'light', room: 'Kitchen' },
     { key: 'balcony',      name: 'Wall balcony lights',  deviceId: '8caab54cf1e3', type: 'light', room: 'Bedroom' },
@@ -97,7 +104,7 @@ const LIGHTS = {
     { key: 'stairsled',    name: 'Stairs LED',           deviceId: 'e868e7f38cf4', type: 'rgb', room: 'Spa' },
     { key: 'saunaled',     name: 'Sauna LED',            deviceId: 'a56a3c', type: 'rgb', room: 'Spa' },
     { key: 'wardrobeled',  name: 'Wardrobe LED',         deviceId: 'a69c16', type: 'rgb', room: 'Bedroom' },
-    { key: 'projector',    name: 'Projector screen',     deviceId: 'a0dd6c59a3e8', type: 'cover', favPos: 72, maxOpen: 75, room: 'Cinema' },
+    // Projector screen button removed (Dec 22), same as Apt 49.
     { key: 'entrance', name: 'Building entrance', deviceId: 'b0a73246c130', type: 'relay', acct: 'entrance', channel: 1, room: 'Entrance' },
   ],
 };
@@ -119,6 +126,18 @@ function shellyCreds(acct) {
   return {};
 }
 
+// Shelly Cloud allows about 1 request per second per account. Every call to Shelly goes
+// through this queue, so taps in quick succession wait their turn instead of being refused.
+const SHELLY_GAP_MS = 1150;
+const shellyQueue = {};
+function shellyTurn(acct) {
+  const prev = shellyQueue[acct] || Promise.resolve();
+  const next = prev.then(() => new Promise(r => setTimeout(r, SHELLY_GAP_MS)));
+  shellyQueue[acct] = next.catch(() => {});
+  return prev.catch(() => {});
+}
+const isRateLimited = j => !!j && j.isok === false && /limit|too.?many|max_req/i.test(JSON.stringify(j.errors || j));
+
 // Calls Shelly Cloud to switch a device. For covers, "on" = open, "off" = close.
 async function shellyControl(apt, dev, turnOn) {
   const { server, key } = shellyCreds(apt);
@@ -136,6 +155,7 @@ async function shellyControl(apt, dev, turnOn) {
     params = { id: dev.deviceId, channel: String(dev.channel ?? 0), turn: turnOn ? 'on' : 'off', auth_key: key };
   }
 
+  await shellyTurn(apt);
   const r = await fetch(server.replace(/\/+$/, '') + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -145,18 +165,22 @@ async function shellyControl(apt, dev, turnOn) {
 }
 
 // ===== Shelly v2 cloud API (status + smart control) =====
-async function shellyV2(apt, endpoint, bodyObj) {
+async function shellyV2(apt, endpoint, bodyObj, _retry) {
   const { server, key } = shellyCreds(apt);
   if (!server || !key) throw new Error('Shelly not configured for ' + apt);
   const base = server.startsWith('http') ? server : 'https://' + server;
   const url = base.replace(/\/+$/, '') + endpoint + '?auth_key=' + encodeURIComponent(key);
+  await shellyTurn(apt);
   const r = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(bodyObj),
   });
   const txt = await r.text();
-  try { return JSON.parse(txt); } catch { return { _raw: txt.slice(0, 300), _http: r.status }; }
+  let j; try { j = JSON.parse(txt); } catch { j = { _raw: txt.slice(0, 300), _http: r.status }; }
+  if (!_retry && isRateLimited(j)) return shellyV2(apt, endpoint, bodyObj, true); // one retry, after its turn in the queue
+  if (j && j.isok === false) console.error('[shelly]', apt, endpoint, JSON.stringify(bodyObj && bodyObj.id || bodyObj && bodyObj.ids), JSON.stringify(j.errors || j).slice(0, 300));
+  return j;
 }
 
 // Reads one device object (from v2 get) into a simple shape: what it is + on/off + colour.
@@ -491,7 +515,7 @@ app.get('/api/status/:apt', async (req, res) => {
         });
         // any requested device that didn't come back = unreachable/offline
         batch.forEach(id => { if (!seen.has(id)) out[id] = { kind: 'unknown', channel: 0, online: false }; });
-        await new Promise(r => setTimeout(r, 1100)); // respect 1 req/sec per account
+        // spacing between Shelly calls is handled by shellyTurn()
       }
     }
     res.json(out);
@@ -530,6 +554,9 @@ async function controlDevice(apt, opts) {
     const body = { id, channel: ch, on: !!on };
     if (color && color.brightness != null) body.brightness = color.brightness;
     resp = await shellyV2(acct, '/v2/devices/api/set/light', body);
+  } else if (devRec && devRec.gen2) {
+    // Plus / Pro on-off switches (e.g. Plus 1, Plus 1PM, Plus 2PM)
+    resp = await shellyV2(acct, '/v2/devices/api/set/switch', { id, channel: ch, on: on !== false });
   } else {
     // Plain relay. The building entrance is a Gen1 Shelly (SHSW-25), which the Gen2
     // /set/switch endpoint doesn't reliably drive — so relays go through the Gen1
@@ -538,6 +565,7 @@ async function controlDevice(apt, opts) {
     if (!server || !key) { const e = new Error('Shelly not configured for ' + acct); e.status = 500; throw e; }
     const base = server.startsWith('http') ? server : 'https://' + server;
     const params = new URLSearchParams({ id, channel: String(ch), turn: (on === false ? 'off' : 'on'), auth_key: key });
+    await shellyTurn(acct);
     const rr = await fetch(base.replace(/\/+$/, '') + '/device/relay/control', {
       method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: params,
     });
@@ -547,7 +575,6 @@ async function controlDevice(apt, opts) {
   if (resp && resp.isok === false) { const e = new Error('Shelly refused: ' + JSON.stringify(resp.errors || resp)); e.status = 502; throw e; }
   let state = null;
   try {
-    await new Promise(r => setTimeout(r, 1100));
     const fresh = await shellyV2(acct, '/v2/devices/api/get', { ids: [id], select: ['status'] });
     const arr = Array.isArray(fresh) ? fresh : (fresh.data || fresh.devices || []);
     if (arr[0]) state = parseDeviceState(arr[0]);
@@ -582,8 +609,7 @@ const IR = {
   apt49: {
     blaster: 'eba8d2c7eaf3305853ici8',
     devices: [
-      { key: 'projector', name: 'Projector', kind: 'projector', remote: 'eb4cdd878cffc95c13goai', cat: 6, idx: 12270, onKey: 'PowerOn', offKey: 'PowerOff', offTimes: 2 },
-      { key: 'surround', name: 'Surround', kind: 'toggle', remote: 'eb5b9e2dce0416317c19jm', cat: 7, idx: 10282, toggleKey: 'power', raw: true },
+      // Projector + Surround buttons removed (Dec 22); guests use the projector's own remote.
       { key: 'fireplace', name: 'Fireplace', kind: 'diy', remote: 'eb63a3783f3f9f702aqsnl',
         onCode: 'fd22e211f4015102f4017102d4017102f4015202f3017102f4015102f4017102f4015102f401d506d501f406d501d506f401d506d501f406d501f406d501d506f401d506d4019002f401b606f4017102d401f506f4015102f4015102f4017102f4015102f401d606f3017102d501d506f4017102f301d606d401d506d501f506f301d606f301439ec7222709f4013075',
         offCode: '7e220312d60190029501b002b5019102b501b002b6019102d3017302d401b002b5017202b5011607d401f606d501f506b601160795011607d401f606b501f606b60155079501f606b501b102b501900296011507f4017102b601b002b5019102b601ce0297019002b601f606b5011507b6019102d401150797013507b501f60695011707d3015e9ead222909d4013075' },
@@ -592,8 +618,7 @@ const IR = {
   apt50: {
     blaster: 'eb876e291c2bb888944hxa',
     devices: [
-      { key: 'projector', name: 'Projector', kind: 'projector', remote: 'ebb070a5474d6159eftm9x', cat: 6, idx: 5595, onKey: 'PowerOn', offKey: 'PowerOff', offTimes: 2 },
-      { key: 'surround', name: 'Surround', kind: 'toggle', remote: 'eb4c91cca43cfcbc5fd8y5', cat: 7, idx: 10282, toggleKey: 'power', raw: true },
+      // Projector + Surround buttons removed (Dec 22); guests use the projector's own remote.
       { key: 'fireplace_living', name: 'Living room fireplace', kind: 'diy', remote: 'eb747321792483fb6f4zln',
         onCode: 'fc22a81133023302f30173021302320214025202f4015202f4017102f3015502120232021502b7061202b8061402b806f401b5061402b606f501d806f401d606f401b806f401710212029906130252021302b806f4015102f40152021402510216023202f401b50614027102f401b80614025102f401d606f501b7061302b706f401d706f4013c9e0a230909f4013075',
         offCode: '2023871132025402f4015102f40153021302530215023202f4017102f4015202f40153021502b7061302b706f401d70614029906f401d606f501d6061602b606f501b706f401b80613027202f5015002f601d60614023302f4017102f5015202f4015202130252021502b806f401b8061202530213029a061202b806f401d8061202b806f401429e0823e908f4013075' },
@@ -1063,7 +1088,10 @@ app.post('/api/guest/control', async (req, res) => {
     audit(req, 'guest-control', { apt: r.apt, guest: r.guest_name, token: r.token, dev: (req.body||{}).id, kind: (req.body||{}).kind, on: (req.body||{}).on });
     const out = await controlDevice(r.apt, req.body);
     res.json(out);
-  } catch (e) { res.status(e.status || 500).json({ error: String(e.message || e) }); }
+  } catch (e) {
+    console.error('[guest-control error]', JSON.stringify({ id: (req.body||{}).id, kind: (req.body||{}).kind, error: String(e.message || e) }));
+    res.status(e.status || 500).json({ error: String(e.message || e) });
+  }
 });
 
 // GUEST: fire an IR device
@@ -1432,4 +1460,44 @@ const port = process.env.PORT || 3000;
     console.log('[i18n] loaded ' + crows.length + ' cached translations');
   } catch (e) { console.error('[schema]', e.message); }
 })();
+// ===== AUTO WELCOME (Dec 22) =====
+// One hour before check-in (when the guest link opens), turn all white lights off and all
+// LEDs on in the welcome colour, without waiting for the guest to open the hub.
+// Runs once per reservation (welcome_done). Checks every 5 minutes.
+// The reservation's welcome colour (set when the booking is made; default turquoise).
+// Accepts '#40e0d0', '40e0d0', '64,224,208' or '{"r":64,"g":224,"b":208}'.
+function hexToRgb(h) {
+  const t = String(h || '').trim();
+  let m = /^#?([0-9a-f]{6})$/i.exec(t);
+  if (m) { const n = parseInt(m[1], 16); return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 }; }
+  m = /^(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})$/.exec(t);
+  if (m) return { r: +m[1], g: +m[2], b: +m[3] };
+  try { const o = JSON.parse(t); if (o && o.r != null) return { r: o.r, g: o.g, b: o.b }; } catch (_) {}
+  return {}; // empty -> runScene uses turquoise
+}
+let autoWelcomeBusy = false;
+async function autoWelcomeTick() {
+  if (autoWelcomeBusy) return;
+  autoWelcomeBusy = true;
+  try {
+    const { rows } = await pool.query(
+      `SELECT token, apt, guest_name, welcome_color FROM guest_links
+        WHERE COALESCE(welcome_done, false) = false
+          AND COALESCE(status, '') <> 'cancelled'
+          AND checkin IS NOT NULL
+          AND COALESCE(reveal_at, checkin - interval '1 hour') <= now()
+          AND checkin > now() - interval '2 hours'`);
+    for (const r of rows) {
+      if (!VALID_APTS.includes(r.apt)) continue;
+      console.log('[auto-welcome]', r.apt, r.guest_name, r.token);
+      try { await runScene(r.apt, 'welcome', hexToRgb(r.welcome_color)); }
+      catch (e) { console.error('[auto-welcome error]', r.apt, String(e.message || e)); }
+      await pool.query('UPDATE guest_links SET welcome_done = true WHERE token = $1', [r.token]);
+    }
+  } catch (e) { console.error('[auto-welcome]', String(e.message || e)); }
+  finally { autoWelcomeBusy = false; }
+}
+setInterval(autoWelcomeTick, 5 * 60 * 1000);
+setTimeout(autoWelcomeTick, 60 * 1000);
+
 app.listen(port, () => console.log('PentLux content API listening on ' + port));
