@@ -530,10 +530,14 @@ async function controlDevice(apt, opts) {
   const { id, kind, on, channel, color, cover, pulse } = opts || {};
   if (!VALID_APTS.includes(apt)) { const e = new Error('unknown apartment'); e.status = 404; throw e; }
   if (!id) { const e = new Error('missing device id'); e.status = 400; throw e; }
-  const devRec = (LIGHTS[apt] || []).find(x => x.deviceId === id);
+  // Two buttons can share one device on different outputs (e.g. Star sky = output 0,
+  // Hot tub lights = output 1), so match the device AND the channel that was asked for.
+  const list = LIGHTS[apt] || [];
+  const devRec = (Number.isInteger(channel) && list.find(x => x.deviceId === id && (x.channel ?? 0) === channel))
+              || list.find(x => x.deviceId === id);
   const acct = (devRec && devRec.acct) || apt;
-  const ch = (devRec && Number.isInteger(devRec.channel)) ? devRec.channel
-           : (Number.isInteger(channel) ? channel : 0);
+  const ch = Number.isInteger(channel) ? channel
+           : ((devRec && Number.isInteger(devRec.channel)) ? devRec.channel : 0);
   let resp;
   if (kind === 'cover') {
     let pos = cover;
