@@ -526,7 +526,22 @@ app.get('/api/status/:apt', async (req, res) => {
 });
 
 // --- LIGHTS: smart control (switch / light / rgb / cover), gated by CONTROL_TOKEN ---
+// Every command goes through here, so each one (and its result) lands in the hub log.
 async function controlDevice(apt, opts) {
+  const o = opts || {};
+  const source = o.source || 'unknown';
+  const action = o.kind === 'cover' ? ('cover ' + o.cover) : (o.color ? 'colour' : (o.on === false ? 'off' : 'on'));
+  try {
+    const out = await controlDeviceInner(apt, o);
+    hubEvent({ apt, device_id: o.id, channel: Number.isInteger(o.channel) ? o.channel : null, event: 'command', source, action, ok: true });
+    return out;
+  } catch (e) {
+    hubEvent({ apt, device_id: o.id, channel: Number.isInteger(o.channel) ? o.channel : null, event: 'command', source, action, ok: false, detail: String(e.message || e).slice(0, 300) });
+    throw e;
+  }
+}
+
+async function controlDeviceInner(apt, opts) {
   const { id, kind, on, channel, color, cover, pulse } = opts || {};
   if (!VALID_APTS.includes(apt)) { const e = new Error('unknown apartment'); e.status = 404; throw e; }
   if (!id) { const e = new Error('missing device id'); e.status = 400; throw e; }
@@ -591,7 +606,7 @@ app.post('/api/control', async (req, res) => {
   const need = process.env.CONTROL_TOKEN || '';
   if (need && token !== need) return res.status(401).json({ error: 'unauthorized' });
   try {
-    const out = await controlDevice(req.body.apt, req.body);
+    const out = await controlDevice(req.body.apt, Object.assign({}, req.body, { source: 'admin' }));
     res.json(out);
   } catch (e) {
     console.error(e);
@@ -1041,7 +1056,8 @@ async function runScene(apt, scene, opts = {}) {
   const leds = lights.filter(isLed);
   const whites = lights.filter(l => !isLed(l));
   const gap = () => new Promise(r => setTimeout(r, 1100)); // respect rate limit
-  const setDev = async (l, body) => { try { await controlDevice(apt, Object.assign({ id: l.deviceId, channel: l.channel }, body)); } catch (e) { /* keep going */ } await gap(); };
+  const src = opts._source || ('scene:' + scene);
+  const setDev = async (l, body) => { try { await controlDevice(apt, Object.assign({ id: l.deviceId, channel: l.channel, source: src }, body)); } catch (e) { /* keep going */ } await gap(); };
   const irFire = async (key, action) => {
     const grp = IR[apt]; if (!grp) return;
     const dev = grp.devices.find(d => d.key === key); if (!dev) return;
@@ -1071,7 +1087,7 @@ async function runScene(apt, scene, opts = {}) {
     await irFire('surround', 'toggle');
     // 4) projector screen down to favourite position
     const screen = (LIGHTS[apt] || []).find(l => l.type === 'cover');
-    if (screen) { try { await controlDevice(apt, { id: screen.deviceId, kind: 'cover', cover: screen.favPos != null ? screen.favPos : 50 }); } catch (e) {} }
+    if (screen) { try { await controlDevice(apt, { id: screen.deviceId, kind: 'cover', cover: screen.favPos != null ? screen.favPos : 50, source: src }); } catch (e) {} }
   } else if (scene === 'welcome') {
     // Arrival state: all white lights OFF, all LEDs ON at 100% in the welcome colour.
     // Gives a known starting colour (default turquoise, or the reservation's chosen colour).
@@ -1090,7 +1106,7 @@ app.post('/api/guest/control', async (req, res) => {
     const r = await liveReservation((req.body || {}).token);
     if (!r) return res.status(403).json({ error: 'reservation not active' });
     audit(req, 'guest-control', { apt: r.apt, guest: r.guest_name, token: r.token, dev: (req.body||{}).id, kind: (req.body||{}).kind, on: (req.body||{}).on });
-    const out = await controlDevice(r.apt, req.body);
+    const out = await controlDevice(r.apt, Object.assign({}, req.body, { source: 'guest' }));
     res.json(out);
   } catch (e) {
     console.error('[guest-control error]', JSON.stringify({ id: (req.body||{}).id, kind: (req.body||{}).kind, error: String(e.message || e) }));
@@ -1458,6 +1474,11 @@ const port = process.env.PORT || 3000;
     await pool.query('ALTER TABLE guest_links ADD COLUMN IF NOT EXISTS lang TEXT');
     // translation cache (translate each language once, keep it forever)
     await pool.query('CREATE TABLE IF NOT EXISTS i18n_cache (lang TEXT, src TEXT, tr TEXT, PRIMARY KEY (lang, src))');
+    await pool.query(`CREATE TABLE IF NOT EXISTS hub_events (id BIGSERIAL PRIMARY KEY, t TIMESTAMPTZ DEFAULT now(), apt TEXT, device_id TEXT,
+      channel INT, name TEXT, event TEXT, source TEXT, action TEXT, ok BOOLEAN, detail TEXT, rssi INT)`);
+    await pool.query('CREATE INDEX IF NOT EXISTS hub_events_t ON hub_events (t)');
+    await pool.query('CREATE TABLE IF NOT EXISTS hub_signal (t TIMESTAMPTZ DEFAULT now(), apt TEXT, device_id TEXT, rssi INT)');
+    await pool.query('CREATE INDEX IF NOT EXISTS hub_signal_t ON hub_signal (t)');
     await pool.query('CREATE TABLE IF NOT EXISTS i18n_manifest (id INT PRIMARY KEY, texts JSONB)');
     const { rows: crows } = await pool.query('SELECT lang, src, tr FROM i18n_cache');
     for (const r of crows) { _trCache[r.lang] = _trCache[r.lang] || {}; _trCache[r.lang][r.src] = r.tr; }
@@ -1494,7 +1515,7 @@ async function autoWelcomeTick() {
     for (const r of rows) {
       if (!VALID_APTS.includes(r.apt)) continue;
       console.log('[auto-welcome]', r.apt, r.guest_name, r.token);
-      try { await runScene(r.apt, 'welcome', hexToRgb(r.welcome_color)); }
+      try { await runScene(r.apt, 'welcome', Object.assign(hexToRgb(r.welcome_color), { _source: 'auto-welcome' })); }
       catch (e) { console.error('[auto-welcome error]', r.apt, String(e.message || e)); }
       await pool.query('UPDATE guest_links SET welcome_done = true WHERE token = $1', [r.token]);
     }
@@ -1503,5 +1524,151 @@ async function autoWelcomeTick() {
 }
 setInterval(autoWelcomeTick, 5 * 60 * 1000);
 setTimeout(autoWelcomeTick, 60 * 1000);
+
+// ===== HUB LOG (Dec 22) =====
+// Records every command (who sent it, result) and every Shelly going offline / coming back,
+// plus each device's Wi-Fi signal at every check. Kept 14 days in Postgres, and each event
+// is also printed to the Railway logs as a [hub-event] line.
+const WATCH_EXTRA = {
+  apt50: [{ deviceId: 'a0dd6c59a3e8', name: 'Projector screen 50' }],
+};
+function watchList(apt) {
+  const byId = {};
+  for (const d of (LIGHTS[apt] || []).concat(WATCH_EXTRA[apt] || [])) {
+    const acct = d.acct || apt;
+    const k = acct + '|' + d.deviceId;
+    if (!byId[k]) byId[k] = { acct, id: d.deviceId, names: [] };
+    if (!byId[k].names.includes(d.name)) byId[k].names.push(d.name);
+  }
+  return Object.values(byId).map(x => ({ acct: x.acct, id: x.id, name: x.names.join(' / ') }));
+}
+function deviceName(apt, id) {
+  const w = watchList(apt).find(x => x.id === id);
+  return w ? w.name : id;
+}
+async function hubEvent(ev) {
+  const row = Object.assign({ t: new Date().toISOString() }, ev);
+  if (!row.name && row.apt && row.device_id) row.name = deviceName(row.apt, row.device_id);
+  try { console.log('[hub-event]', JSON.stringify(row)); } catch (_) {}
+  try {
+    await pool.query(
+      `INSERT INTO hub_events (apt, device_id, channel, name, event, source, action, ok, detail, rssi)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [row.apt || null, row.device_id || null, row.channel ?? null, row.name || null, row.event,
+       row.source || null, row.action || null, row.ok ?? null, row.detail || null, row.rssi ?? null]);
+  } catch (e) { console.error('[hub-event] save failed', String(e.message || e)); }
+}
+function rssiOf(dev) {
+  const st = (dev && dev.status) || {};
+  const v = (st.wifi_sta && st.wifi_sta.rssi) ?? (st.wifi && st.wifi.rssi);
+  return typeof v === 'number' ? v : null;
+}
+const WATCH = {};          // id -> { online, misses, lastWeak }
+const ACCT_OK = {};        // acct -> true/false (last check worked?)
+let watchBusy = false;
+async function watchTick() {
+  if (watchBusy) return;
+  watchBusy = true;
+  try {
+    for (const apt of VALID_APTS) {
+      const list = watchList(apt);
+      const byAcct = {};
+      list.forEach(d => (byAcct[d.acct] = byAcct[d.acct] || []).push(d));
+      for (const acct of Object.keys(byAcct)) {
+        const { server, key } = shellyCreds(acct);
+        if (!server || !key) continue;
+        const devs = byAcct[acct];
+        for (let i = 0; i < devs.length; i += 10) {
+          const batch = devs.slice(i, i + 10);
+          let resp;
+          try { resp = await shellyV2(acct, '/v2/devices/api/get', { ids: batch.map(d => d.id), select: ['status'] }); }
+          catch (e) { resp = { isok: false, errors: String(e.message || e) }; }
+          const arr = Array.isArray(resp) ? resp : (resp && (resp.data || resp.devices));
+          if (!Array.isArray(arr)) {
+            // the check itself failed (bad key, rate limit, Shelly down): don't count devices as offline
+            if (ACCT_OK[acct] !== false) hubEvent({ apt, event: 'check-failed', source: 'watch', detail: (acct + ': ' + JSON.stringify((resp && (resp.errors || resp)) || '')).slice(0, 300) });
+            ACCT_OK[acct] = false;
+            continue;
+          }
+          if (ACCT_OK[acct] === false) hubEvent({ apt, event: 'check-ok-again', source: 'watch', detail: acct });
+          ACCT_OK[acct] = true;
+          const got = {};
+          arr.forEach(d => { const id = d.id || d.device_id || d._id; if (id) got[id] = d; });
+          const samples = [];
+          for (const d of batch) {
+            const w = WATCH[d.id] || (WATCH[d.id] = { online: null, misses: 0, lastWeak: 0 });
+            const dev = got[d.id];
+            const online = !!dev && parseDeviceState(dev).some(c => c.online);
+            const rssi = dev ? rssiOf(dev) : null;
+            if (online) {
+              if (w.online === false) hubEvent({ apt, device_id: d.id, name: d.name, event: 'online', source: 'watch', rssi });
+              w.online = true; w.misses = 0;
+              if (rssi != null) {
+                samples.push([apt, d.id, rssi]);
+                if (rssi <= -75 && Date.now() - w.lastWeak > 6 * 3600e3) {
+                  hubEvent({ apt, device_id: d.id, name: d.name, event: 'weak-signal', source: 'watch', rssi });
+                  w.lastWeak = Date.now();
+                }
+              }
+            } else {
+              w.misses++;
+              // two missed checks in a row (about 10 minutes) before calling it a drop
+              if (w.misses === 2 && w.online !== false) {
+                hubEvent({ apt, device_id: d.id, name: d.name, event: 'offline', source: 'watch' });
+                w.online = false;
+              }
+            }
+          }
+          for (const [a, id, r] of samples) {
+            try { await pool.query('INSERT INTO hub_signal (apt, device_id, rssi) VALUES ($1,$2,$3)', [a, id, r]); } catch (_) {}
+          }
+        }
+      }
+    }
+  } catch (e) { console.error('[watch]', String(e.message || e)); }
+  finally { watchBusy = false; }
+}
+async function pruneHubLog() {
+  try {
+    await pool.query("DELETE FROM hub_events WHERE t < now() - interval '14 days'");
+    await pool.query("DELETE FROM hub_signal WHERE t < now() - interval '14 days'");
+  } catch (_) {}
+}
+setInterval(watchTick, 5 * 60 * 1000);
+setTimeout(watchTick, 90 * 1000);
+setInterval(pruneHubLog, 24 * 3600e3);
+
+// READ the hub log (admin). /api/hub-log?token=ADMIN_TOKEN&days=7[&apt=apt49]
+// Returns every event (newest first) and, per device: drops, failed commands, and signal (min / average / latest).
+app.get('/api/hub-log', async (req, res) => {
+  const tok = req.query.token || '';
+  if (!ADMIN_TOKEN || tok !== ADMIN_TOKEN) return res.status(401).json({ error: 'unauthorized' });
+  const days = Math.min(Math.max(Number(req.query.days) || 7, 1), 14);
+  const apt = req.query.apt || null;
+  try {
+    const ev = await pool.query(
+      `SELECT t, apt, device_id, channel, name, event, source, action, ok, detail, rssi FROM hub_events
+        WHERE t > now() - ($1 || ' days')::interval AND ($2::text IS NULL OR apt = $2)
+        ORDER BY t DESC LIMIT 5000`, [String(days), apt]);
+    const sig = await pool.query(
+      `SELECT apt, device_id, MIN(rssi) AS min_rssi, ROUND(AVG(rssi)) AS avg_rssi,
+              (ARRAY_AGG(rssi ORDER BY t DESC))[1] AS last_rssi, COUNT(*) AS checks
+         FROM hub_signal WHERE t > now() - ($1 || ' days')::interval AND ($2::text IS NULL OR apt = $2)
+        GROUP BY apt, device_id`, [String(days), apt]);
+    const per = {};
+    const key = (a, id) => a + '|' + id;
+    for (const a of VALID_APTS) for (const d of watchList(a)) per[key(a, d.id)] = { apt: a, device_id: d.id, name: d.name, drops: 0, failed_commands: 0, min_rssi: null, avg_rssi: null, last_rssi: null, online_now: WATCH[d.id] ? WATCH[d.id].online : null };
+    for (const r of ev.rows) {
+      const p = per[key(r.apt, r.device_id)]; if (!p) continue;
+      if (r.event === 'offline') p.drops++;
+      if (r.event === 'command' && r.ok === false) p.failed_commands++;
+    }
+    for (const r of sig.rows) {
+      const p = per[key(r.apt, r.device_id)]; if (!p) continue;
+      p.min_rssi = r.min_rssi; p.avg_rssi = Number(r.avg_rssi); p.last_rssi = r.last_rssi;
+    }
+    res.json({ days, devices: Object.values(per), events: ev.rows });
+  } catch (e) { res.status(500).json({ error: String(e.message || e) }); }
+});
 
 app.listen(port, () => console.log('PentLux content API listening on ' + port));
