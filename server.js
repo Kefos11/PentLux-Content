@@ -1563,13 +1563,29 @@ function rssiOf(dev) {
   const v = (st.wifi_sta && st.wifi_sta.rssi) ?? (st.wifi && st.wifi.rssi);
   return typeof v === 'number' ? v : null;
 }
-const WATCH = {};          // id -> { online, misses, lastWeak }
+const WATCH = {};          // id -> { online (true / false / 'no-access'), misses, lastWeak }
+// After a restart, pick up each device's last known state from the log, so a restart
+// doesn't log the same drop (or the same "no access") again.
+let watchRestored = false;
+async function restoreWatchState() {
+  try {
+    const { rows } = await pool.query(
+      `SELECT DISTINCT ON (device_id) device_id, event FROM hub_events
+        WHERE event IN ('online','offline','no-access','access-ok') AND device_id IS NOT NULL
+        ORDER BY device_id, t DESC`);
+    for (const r of rows) {
+      WATCH[r.device_id] = { online: r.event === 'offline' ? false : (r.event === 'no-access' ? 'no-access' : true), misses: 0, lastWeak: 0 };
+    }
+    watchRestored = true;
+  } catch (e) { console.error('[watch] restore failed', String(e.message || e)); }
+}
 const ACCT_OK = {};        // acct -> true/false (last check worked?)
 let watchBusy = false;
 async function watchTick() {
   if (watchBusy) return;
   watchBusy = true;
   try {
+    if (!watchRestored) await restoreWatchState();
     for (const apt of VALID_APTS) {
       const list = watchList(apt);
       const byAcct = {};
@@ -1598,7 +1614,22 @@ async function watchTick() {
           for (const d of batch) {
             const w = WATCH[d.id] || (WATCH[d.id] = { online: null, misses: 0, lastWeak: 0 });
             const dev = got[d.id];
-            const online = !!dev && parseDeviceState(dev).some(c => c.online);
+            if (!dev) {
+              // The check worked, but Shelly didn't return this device at all: this account
+              // can't see it (not shared with it, or wrong device id). That's not a Wi-Fi drop.
+              if (w.online !== 'no-access') {
+                hubEvent({ apt, device_id: d.id, name: d.name, event: 'no-access', source: 'watch',
+                  detail: "Shelly account '" + acct + "' can't see this device (not shared with it, or wrong device id)" });
+                w.online = 'no-access';
+              }
+              w.misses = 0;
+              continue;
+            }
+            if (w.online === 'no-access') {
+              hubEvent({ apt, device_id: d.id, name: d.name, event: 'access-ok', source: 'watch' });
+              w.online = null;
+            }
+            const online = parseDeviceState(dev).some(c => c.online);
             const rssi = dev ? rssiOf(dev) : null;
             if (online) {
               if (w.online === false) hubEvent({ apt, device_id: d.id, name: d.name, event: 'online', source: 'watch', rssi });
@@ -1657,7 +1688,7 @@ app.get('/api/hub-log', async (req, res) => {
         GROUP BY apt, device_id`, [String(days), apt]);
     const per = {};
     const key = (a, id) => a + '|' + id;
-    for (const a of VALID_APTS) for (const d of watchList(a)) per[key(a, d.id)] = { apt: a, device_id: d.id, name: d.name, drops: 0, failed_commands: 0, min_rssi: null, avg_rssi: null, last_rssi: null, online_now: WATCH[d.id] ? WATCH[d.id].online : null };
+    for (const a of VALID_APTS) for (const d of watchList(a)) per[key(a, d.id)] = { apt: a, device_id: d.id, name: d.name, drops: 0, failed_commands: 0, min_rssi: null, avg_rssi: null, last_rssi: null, online_now: WATCH[d.id] ? (WATCH[d.id].online === 'no-access' ? 'no access' : WATCH[d.id].online) : null };
     for (const r of ev.rows) {
       const p = per[key(r.apt, r.device_id)]; if (!p) continue;
       if (r.event === 'offline') p.drops++;
