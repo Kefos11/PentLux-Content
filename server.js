@@ -1707,3 +1707,97 @@ app.get('/api/hub-log', async (req, res) => {
 });
 
 app.listen(port, () => console.log('PentLux content API listening on ' + port));
+// ===== LICENCE PLATES (added Dec 26; reminders stay off until PLATE_REMINDERS=on) =====
+// Guests add their car plate in the guest page; KEfo sees all plates for coming arrivals.
+// Reminders are OFF unless env PLATE_REMINDERS=on AND PLATE_SEND_URL is set (a sender, e.g. Lara,
+// that takes POST {phone, text, apt, token} and sends it on WhatsApp). Nothing is sent otherwise.
+(async () => {
+  try {
+    await pool.query('ALTER TABLE guest_links ADD COLUMN IF NOT EXISTS plate TEXT');
+    await pool.query('ALTER TABLE guest_links ADD COLUMN IF NOT EXISTS plate_at TIMESTAMPTZ');
+    await pool.query('ALTER TABLE guest_links ADD COLUMN IF NOT EXISTS no_car BOOLEAN DEFAULT false');
+    await pool.query('ALTER TABLE guest_links ADD COLUMN IF NOT EXISTS plate_rem1_at TIMESTAMPTZ');
+    await pool.query('ALTER TABLE guest_links ADD COLUMN IF NOT EXISTS plate_rem2_at TIMESTAMPTZ');
+  } catch (e) { console.error('[plates schema]', e.message); }
+})();
+
+const cleanPlate = s => String(s || '').toUpperCase().replace(/[^A-Z0-9ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝА-ЯЃЅЈЉЊЌЏ\- ]/g, '').replace(/\s+/g, ' ').trim();
+
+// GUEST: save plate (or "no car") by reservation token. Allowed from booking until checkout.
+app.post('/api/guest/plate', async (req, res) => {
+  try {
+    const b = req.body || {};
+    const { rows } = await pool.query('SELECT * FROM guest_links WHERE token = $1', [b.token]);
+    const r = rows[0];
+    if (!r || r.status === 'cancelled') return res.status(404).json({ error: 'reservation not found' });
+    if (r.checkout && Date.now() > new Date(r.checkout).getTime()) return res.status(403).json({ error: 'stay ended' });
+    const noCar = !!b.no_car; const plate = noCar ? null : cleanPlate(b.plate);
+    if (!noCar && (plate.length < 3 || plate.length > 14)) return res.status(400).json({ error: 'plate looks wrong' });
+    await pool.query('UPDATE guest_links SET plate = $1, no_car = $2, plate_at = now() WHERE token = $3', [plate, noCar, r.token]);
+    audit(req, 'plate', { apt: r.apt, token: r.token, plate, no_car: noCar });
+    res.json({ ok: true, plate, no_car: noCar });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'database error' }); }
+});
+
+// GUEST: read own plate status (so the box shows "Saved: SK 1234 AB")
+app.get('/api/guest/plate/:token', async (req, res) => {
+  try {
+    const { rows } = await pool.query('SELECT plate, no_car FROM guest_links WHERE token = $1', [req.params.token]);
+    if (!rows[0]) return res.status(404).json({ error: 'not found' });
+    res.json({ plate: rows[0].plate || null, no_car: !!rows[0].no_car });
+  } catch (e) { res.status(500).json({ error: 'database error' }); }
+});
+
+// KEFO: plates for arrivals in the next N days (default 3) and guests staying now.
+//   GET /api/plates  with header  Authorization: Bearer ADMIN_TOKEN
+app.get('/api/plates', async (req, res) => {
+  if (!isAdmin(req)) return res.status(401).json({ error: 'unauthorized' });
+  const days = Math.min(parseInt(req.query.days || '3', 10) || 3, 30);
+  try {
+    const { rows } = await pool.query(
+      `SELECT apt, guest_name, guest_phone, checkin, checkout, plate, no_car, plate_at, plate_rem1_at, plate_rem2_at
+         FROM guest_links
+        WHERE status <> 'cancelled' AND checkout > now() AND checkin < now() + ($1 || ' days')::interval
+        ORDER BY checkin`, [days]);
+    res.json({ count: rows.length, missing: rows.filter(r => !r.plate && !r.no_car).length, rows });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'database error' }); }
+});
+
+// REMINDERS: first ~24 h before check-in, second ~4 h before if still missing. Off by default.
+const PLATE_REMINDERS = process.env.PLATE_REMINDERS === 'on';
+const PLATE_SEND_URL = process.env.PLATE_SEND_URL || '';
+const PORTAL_BASE = process.env.PORTAL_BASE || '';           // e.g. guest page link base, set when turned on
+const PARKING_GUIDE_URL = process.env.PARKING_GUIDE_URL || '';
+const ENTRANCE_PIN = 'https://www.google.com/maps/dir/?api=1&destination=41.99962,21.42670&travelmode=driving';
+function plateText(n, r) {
+  const first = (r.guest_name || '').split(' ')[0] || 'there';
+  const link = PORTAL_BASE ? PORTAL_BASE + r.token : '';
+  if (n === 1) return `Hi ${first}, we look forward to welcoming you to PentLux. If you're coming by car, please send us your licence plate number${link ? ' or add it here: ' + link : ''}. Parking is resident street parking, and we buy a ticket for your plate, so without it you can get a fine. Drive to the parking entrance, not the apartment: ${ENTRANCE_PIN}${PARKING_GUIDE_URL ? '\nParking guide: ' + PARKING_GUIDE_URL : ''}`;
+  return `Hi ${first}, we still don't have your car's licence plate number for today. Please reply with it${link ? ' or add it here: ' + link : ''}, so we can buy your parking ticket. If you're not coming by car, just reply "no car".`;
+}
+async function plateSend(r, n) {
+  const resp = await fetch(PLATE_SEND_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + ADMIN_TOKEN },
+    body: JSON.stringify({ phone: r.guest_phone, text: plateText(n, r), apt: r.apt, token: r.token, kind: 'plate_reminder_' + n }) });
+  if (!resp.ok) throw new Error('send ' + resp.status);
+}
+let plateBusy = false;
+async function plateTick() {
+  if (!PLATE_REMINDERS || !PLATE_SEND_URL || plateBusy) return;
+  plateBusy = true;
+  try {
+    const due = await pool.query(
+      `SELECT * FROM guest_links WHERE status = 'active' AND plate IS NULL AND COALESCE(no_car,false) = false
+         AND guest_phone <> '' AND checkin > now()
+         AND ((plate_rem1_at IS NULL AND checkin <= now() + interval '24 hours')
+           OR (plate_rem1_at IS NOT NULL AND plate_rem2_at IS NULL AND checkin <= now() + interval '4 hours'
+               AND plate_rem1_at <= now() - interval '2 hours'))`);
+    for (const r of due.rows) {
+      const n = r.plate_rem1_at ? 2 : 1;
+      try { await plateSend(r, n); await pool.query(`UPDATE guest_links SET plate_rem${n}_at = now() WHERE token = $1`, [r.token]);
+            console.log('[plate-reminder]', n, r.apt, r.token); }
+      catch (e) { console.error('[plate-reminder error]', r.apt, r.token, String(e.message || e)); }
+    }
+  } catch (e) { console.error('[plate-reminder]', e.message); }
+  finally { plateBusy = false; }
+}
+setInterval(plateTick, 10 * 60 * 1000);
