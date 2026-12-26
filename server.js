@@ -77,7 +77,8 @@ const LIGHTS = {
     { key: 'stairsled',  name: 'Stairs LED',       deviceId: 'a6afec',       type: 'rgb', room: 'Spa' },
     { key: 'logoled',    name: 'Logo LED',         deviceId: 'a5b535',       type: 'rgb', room: 'Living room & bedroom' },
     { key: 'saunaled',   name: 'Sauna LED',        deviceId: 'a56b06',       type: 'rgb', room: 'Spa' },
-    // Projector screen button removed (Dec 22): the screen now follows the projector plug by itself.
+    // Projector screen buttons back (Dec 25) as a guest backup for when the projector plug drops.
+    { key: 'projector',  name: 'Projector screen', deviceId: '10061cfad170', type: 'cover', favPos: 51, maxOpen: 60, room: 'Cinema' },
     { key: 'starsky',    name: 'Star sky',         deviceId: 'b0a732488eb0', type: 'switch', gen2: true, channel: 0, room: 'Spa' },   // Plus 2PM, output 1 (check channel)
     { key: 'hottub',     name: 'Hot tub lights',   deviceId: 'b0a732488eb0', type: 'switch', gen2: true, channel: 1, room: 'Spa' },   // Plus 2PM, output 2
     { key: 'entrance',   name: 'Building entrance', deviceId: 'b0a73246c130', type: 'relay', acct: 'entrance', channel: 1, room: 'Entrance' },
@@ -104,7 +105,8 @@ const LIGHTS = {
     { key: 'stairsled',    name: 'Stairs LED',           deviceId: 'e868e7f38cf4', type: 'rgb', room: 'Spa' },
     { key: 'saunaled',     name: 'Sauna LED',            deviceId: 'a56a3c', type: 'rgb', room: 'Spa' },
     { key: 'wardrobeled',  name: 'Wardrobe LED',         deviceId: 'a69c16', type: 'rgb', room: 'Bedroom' },
-    // Projector screen button removed (Dec 22), same as Apt 49.
+    // Projector screen buttons back (Dec 25), same as Apt 49.
+    { key: 'projector',    name: 'Projector screen',     deviceId: 'a0dd6c59a3e8', type: 'cover', favPos: 72, maxOpen: 75, room: 'Cinema' },
     { key: 'entrance', name: 'Building entrance', deviceId: 'b0a73246c130', type: 'relay', acct: 'entrance', channel: 1, room: 'Entrance' },
   ],
 };
@@ -1530,7 +1532,9 @@ setTimeout(autoWelcomeTick, 60 * 1000);
 // plus each device's Wi-Fi signal at every check. Kept 14 days in Postgres, and each event
 // is also printed to the Railway logs as a [hub-event] line.
 const WATCH_EXTRA = {
-  apt50: [{ deviceId: 'a0dd6c59a3e8', name: 'Projector screen 50' }],
+  // Projector plug 49 runs the screen script; it must be shared with the pentlux49 Shelly account,
+  // otherwise the log shows it as "no access".
+  apt49: [{ deviceId: '907069730188', name: 'Projector plug 49' }],
 };
 function watchList(apt) {
   const byId = {};
